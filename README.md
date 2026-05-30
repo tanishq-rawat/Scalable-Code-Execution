@@ -6,20 +6,20 @@ A production-grade, scalable, secure, asynchronous code execution engine support
 
 ```
 ┌──────────┐     ┌──────────────┐     ┌─────┐     ┌─────┐
-│  Client   │────▶│  FastAPI API  │────▶│  S3  │     │Redis│
-│ (Browser) │◀───│              │────▶│     │     │     │
+│  Client  │────▶│  FastAPI API │────▶│  S3 │     │Redis│
+│ (Browser)│◀─── │              │────▶│     │     │     │
 └──────────┘     └──────┬───────┘     └─────┘     └──┬──┘
-                        │                             │
-                   ┌────▼────┐                        │
-                   │   SQS   │                        │
-                   │  Queue  │                        │
-                   └────┬────┘                        │
-                        │                             │
-                   ┌────▼──────────────────────┐      │
-                   │       Worker(s)           │──────┘
+                        │                            │
+                   ┌────▼────┐                       │
+                   │   SQS   │                       │
+                   │  Queue  │                       │
+                   └────┬────┘                       │
+                        │                            │
+                   ┌────▼──────────────────────┐     │
+                   │       Worker(s)           │─────┘
                    │  ┌─────────────────────┐  │
-                   │  │  Docker Sandbox      │  │
-                   │  │  (Isolated Container)│  │
+                   │  │  Docker Sandbox     │  │
+                   │  │ (Isolated Container)│  │
                    │  └─────────────────────┘  │
                    └───────────┬───────────────┘
                                │
@@ -50,7 +50,7 @@ Client              API                S3          SQS         Worker          D
   │─POST /submit────▶│                  │            │            │               │              │
   │                  │──upload code────▶│            │            │               │              │
   │                  │◀─────s3_key──────│            │            │               │              │
-  │                  │──────────────────────────────────────────────────────────────▶INSERT───────│
+  │                  │──────────────────────────────────────────────────────────────▶INSERT──────│
   │                  │──publish msg─────────────────▶│            │               │              │
   │◀──{id, QUEUED}───│                  │            │            │               │              │
   │                  │                  │            │            │               │              │
@@ -58,9 +58,9 @@ Client              API                S3          SQS         Worker          D
   │                  │                  │            │──message──▶│               │              │
   │                  │                  │◀───download─────────────│               │              │
   │                  │                  │───code────▶│            │               │              │
-  │                  │                  │            │            │──run in───────▶│              │
-  │                  │                  │            │            │◀──result───────│              │
-  │                  │                  │            │            │───────────────────▶UPDATE─────│
+  │                  │                  │            │            │──run in───────▶│             │
+  │                  │                  │            │            │◀──result───────│             │
+  │                  │                  │            │            │───────────────────▶UPDATE────│
   │                  │                  │            │            │               │              │
   │─GET /submit/{id}▶│                  │            │            │               │              │
   │                  │◀──────────────────────────────────────────────────────────────read────────│
@@ -81,7 +81,7 @@ Client              API                S3          SQS         Worker          D
 
 ```
 ┌─────────────┐     ┌──────────────────┐     ┌───────────────────┐
-│  languages   │     │   submissions    │     │ execution_results │
+│  languages  │     │   submissions    │     │ execution_results │
 ├─────────────┤     ├──────────────────┤     ├───────────────────┤
 │ id (PK)     │◀────│ language_id (FK) │     │ id (PK)           │
 │ name        │     │ id (PK)          │────▶│ submission_id(FK) │
