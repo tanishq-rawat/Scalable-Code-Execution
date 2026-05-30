@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Code Execution Platform</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <header>
+        <div class="container">
+            <h1>&lt;/&gt; Code Execution Platform</h1>
+            <p class="subtitle">Submit and execute code in Python, Java, C++, and JavaScript</p>
+        </div>
+    </header>
+
+    <main class="container">
+        <div class="editor-section">
+            <div class="editor-header">
+                <div class="language-selector">
+                    <label for="language">Language:</label>
+                    <select id="language">
+                        <option value="python" selected>Python 3</option>
+                        <option value="java">Java 21</option>
+                        <option value="cpp">C++ 17</option>
+                        <option value="javascript">Node.js 20</option>
+                    </select>
+                </div>
+                <button id="submitBtn" class="btn btn-primary">
+                    <span class="btn-text">▶ Run Code</span>
+                    <span class="btn-loading" style="display:none;">⏳ Submitting...</span>
+                </button>
+            </div>
+            <textarea id="codeEditor" placeholder="Write your code here..." spellcheck="false">print("Hello, World!")</textarea>
+        </div>
+
+        <div class="output-section">
+            <div class="output-header">
+                <h3>Output</h3>
+                <div id="statusBadge" class="badge" style="display:none;"></div>
+            </div>
+
+            <div id="resultPanel" class="result-panel">
+                <div class="placeholder-text">Submit code to see results here</div>
+            </div>
+
+            <div id="metricsPanel" class="metrics-panel" style="display:none;">
+                <div class="metric">
+                    <span class="metric-label">Exit Code</span>
+                    <span id="exitCode" class="metric-value">-</span>
+                </div>
+                <div class="metric">
+                    <span class="metric-label">Time</span>
+                    <span id="execTime" class="metric-value">-</span>
+                </div>
+                <div class="metric">
+                    <span class="metric-label">Memory</span>
+                    <span id="memUsage" class="metric-value">-</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="submissions-section">
+            <h3>Recent Submissions</h3>
+            <table id="submissionsTable">
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Language</th>
+                        <th>Status</th>
+                        <th>Created</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody id="submissionsBody">
+                    <tr><td colspan="5" class="empty-row">No submissions yet</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </main>
+
+    <script src="app.js"></script>
+</body>
+</html>

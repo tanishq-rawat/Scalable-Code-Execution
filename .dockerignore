@@ -1,0 +1,12 @@
+__pycache__
+*.py[cod]
+.git
+.gitignore
+.env
+.venv
+venv
+*.md
+docker/
+floci-docker-compose-file/
+scripts/
+.DS_Store
