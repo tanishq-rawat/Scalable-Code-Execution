@@ -48,6 +48,16 @@ class Settings(BaseSettings):
     WORKER_POLL_INTERVAL: int = 1
     WORKER_MAX_CONCURRENT: int = 4
 
+    # Auth / JWT
+    JWT_SECRET_KEY: str = "change-me-to-a-random-secret-in-production"
+    JWT_ALGORITHM: str = "HS256"
+    JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
+    JWT_REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+
+    # Google OAuth
+    GOOGLE_CLIENT_ID: str = ""
+    GOOGLE_CLIENT_SECRET: str = ""
+
     @property
     def database_url(self) -> str:
         return (

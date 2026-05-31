@@ -1,6 +1,85 @@
 const API_BASE = "http://localhost:8000/api/v1";
 const POLL_INTERVAL_MS = 1500;
 
+// ---- Auth helpers (shared with auth.js via localStorage) ----
+
+function getAccessToken() {
+    return localStorage.getItem("access_token");
+}
+
+function getRefreshToken() {
+    return localStorage.getItem("refresh_token");
+}
+
+function getUser() {
+    const raw = localStorage.getItem("user");
+    return raw ? JSON.parse(raw) : null;
+}
+
+function clearAuth() {
+    localStorage.removeItem("access_token");
+    localStorage.removeItem("refresh_token");
+    localStorage.removeItem("user");
+}
+
+async function authFetch(url, options = {}) {
+    const token = getAccessToken();
+    if (token) {
+        options.headers = options.headers || {};
+        options.headers["Authorization"] = `Bearer ${token}`;
+    }
+
+    let res = await fetch(url, options);
+
+    if (res.status === 401 && getRefreshToken()) {
+        const refreshed = await tryRefresh();
+        if (refreshed) {
+            options.headers["Authorization"] = `Bearer ${getAccessToken()}`;
+            res = await fetch(url, options);
+        } else {
+            clearAuth();
+            renderUserArea();
+        }
+    }
+
+    return res;
+}
+
+async function tryRefresh() {
+    try {
+        const res = await fetch(`${API_BASE}/auth/refresh`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ refresh_token: getRefreshToken() }),
+        });
+        if (!res.ok) return false;
+        const tokens = await res.json();
+        localStorage.setItem("access_token", tokens.access_token);
+        localStorage.setItem("refresh_token", tokens.refresh_token);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+function renderUserArea() {
+    const userArea = document.getElementById("userArea");
+    const user = getUser();
+    if (user) {
+        userArea.innerHTML = `
+            <span class="user-name">${escapeHtml(user.display_name)}</span>
+            <button class="btn btn-sm btn-logout" onclick="logout()">Logout</button>
+        `;
+    } else {
+        userArea.innerHTML = `<a href="/login.html" class="btn btn-sm btn-primary">Login</a>`;
+    }
+}
+
+function logout() {
+    clearAuth();
+    renderUserArea();
+}
+
 const BOILERPLATE = {
     python: 'print("Hello, World!")',
     java: 'public class solution {\n    public static void main(String[] args) {\n        System.out.println("Hello, World!");\n    }\n}',
@@ -60,7 +139,7 @@ submitBtn.addEventListener("click", async () => {
     clearOutput();
 
     try {
-        const res = await fetch(`${API_BASE}/submissions`, {
+        const res = await authFetch(`${API_BASE}/submissions`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -219,4 +298,5 @@ function escapeHtml(text) {
 }
 
 // Initial load
+renderUserArea();
 loadSubmissions();

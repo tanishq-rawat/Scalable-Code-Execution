@@ -15,6 +15,8 @@ from app.schemas.schemas import (
     WorkerStatsResponse,
 )
 from app.common.enums import SubmissionStatus
+from app.api.dependencies import get_optional_user
+from app.models.models import User
 
 router = APIRouter()
 
@@ -41,9 +43,10 @@ def get_submission_service(
 async def create_submission(
     request: SubmissionCreate,
     service: SubmissionService = Depends(get_submission_service),
+    user: User | None = Depends(get_optional_user),
 ):
     """Submit source code for execution."""
-    return await service.create_submission(request)
+    return await service.create_submission(request, user_id=user.id if user else None)
 
 
 @router.get("/submissions/{submission_id}", response_model=SubmissionDetailResponse)

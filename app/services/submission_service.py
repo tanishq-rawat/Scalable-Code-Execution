@@ -43,7 +43,7 @@ class SubmissionService:
         self._cache = cache
 
     async def create_submission(
-        self, request: SubmissionCreate
+        self, request: SubmissionCreate, user_id: uuid.UUID | None = None
     ) -> SubmissionResponse:
         # Validate language support
         language_name = request.language.value
@@ -76,6 +76,7 @@ class SubmissionService:
             s3_source_key=s3_key,
             source_code_size=len(request.source_code.encode("utf-8")),
             max_retries=settings.SQS_MAX_RETRIES,
+            user_id=user_id,
         )
         # Override the auto-generated ID with our pre-generated one
         submission.id = submission_id

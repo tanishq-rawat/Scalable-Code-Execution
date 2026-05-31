@@ -24,6 +24,7 @@ class SubmissionRepository:
         s3_source_key: str,
         source_code_size: int,
         max_retries: int = 3,
+        user_id: uuid.UUID | None = None,
     ) -> Submission:
         submission = Submission(
             language_id=language_id,
@@ -32,6 +33,7 @@ class SubmissionRepository:
             source_code_size=source_code_size,
             status=SubmissionStatus.PENDING.value,
             max_retries=max_retries,
+            user_id=user_id,
         )
         self._session.add(submission)
         await self._session.flush()

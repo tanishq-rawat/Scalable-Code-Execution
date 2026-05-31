@@ -16,6 +16,30 @@ from app.database.session import Base
 from app.common.enums import SubmissionStatus, SupportedLanguage
 
 
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    email: Mapped[str] = mapped_column(String(255), unique=True, nullable=False, index=True)
+    display_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    picture_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    google_id: Mapped[str | None] = mapped_column(String(255), unique=True, nullable=True, index=True)
+    hashed_password: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+    )
+
+    submissions: Mapped[list["Submission"]] = relationship(back_populates="user")
+
+
 class Language(Base):
     __tablename__ = "languages"
 
@@ -45,6 +69,9 @@ class Submission(Base):
     language_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("languages.id"), nullable=False
     )
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id"), nullable=True, index=True
+    )
     language_name: Mapped[str] = mapped_column(String(50), nullable=False)
     status: Mapped[str] = mapped_column(
         String(30),
@@ -68,6 +95,7 @@ class Submission(Base):
     )
 
     language: Mapped["Language"] = relationship(back_populates="submissions")
+    user: Mapped["User | None"] = relationship(back_populates="submissions")
     execution_result: Mapped["ExecutionResult | None"] = relationship(
         back_populates="submission", uselist=False
     )
