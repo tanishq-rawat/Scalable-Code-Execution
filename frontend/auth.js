@@ -75,6 +75,26 @@ async function tryRefresh() {
     }
 }
 
+function renderUserArea() {
+    const userArea = document.getElementById("userArea");
+    if (!userArea) return;
+    const user = getUser();
+    if (user) {
+        let links = `<a href="/profile.html" class="nav-link">${_escapeHtml(user.display_name)}</a>`;
+        if (user.is_admin) links += `<a href="/admin.html" class="nav-link admin-link">Admin</a>`;
+        links += `<button class="btn btn-sm btn-logout" onclick="clearAuth();location.reload();">Logout</button>`;
+        userArea.innerHTML = links;
+    } else {
+        userArea.innerHTML = `<a href="/login.html" class="btn btn-sm btn-primary">Login</a>`;
+    }
+}
+
+function _escapeHtml(text) {
+    const div = document.createElement("div");
+    div.textContent = text;
+    return div.innerHTML;
+}
+
 // ---- Auth Page Logic ----
 
 // Tab switching

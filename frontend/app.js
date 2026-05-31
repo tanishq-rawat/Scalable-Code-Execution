@@ -66,10 +66,10 @@ function renderUserArea() {
     const userArea = document.getElementById("userArea");
     const user = getUser();
     if (user) {
-        userArea.innerHTML = `
-            <span class="user-name">${escapeHtml(user.display_name)}</span>
-            <button class="btn btn-sm btn-logout" onclick="logout()">Logout</button>
-        `;
+        let links = `<a href="/profile.html" class="nav-link">${escapeHtml(user.display_name)}</a>`;
+        if (user.is_admin) links += `<a href="/admin.html" class="nav-link admin-link">Admin</a>`;
+        links += `<button class="btn btn-sm btn-logout" onclick="logout()">Logout</button>`;
+        userArea.innerHTML = links;
     } else {
         userArea.innerHTML = `<a href="/login.html" class="btn btn-sm btn-primary">Login</a>`;
     }
@@ -89,6 +89,8 @@ const BOILERPLATE = {
 
 const TERMINAL_STATUSES = new Set([
     "COMPLETED",
+    "ACCEPTED",
+    "WRONG_ANSWER",
     "FAILED",
     "TIMEOUT",
     "COMPILATION_ERROR",

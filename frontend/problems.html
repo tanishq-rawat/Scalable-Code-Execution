@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Problems - Code Execution Platform</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <header>
+        <div class="container header-row">
+            <div>
+                <a href="/" class="logo-link"><h1>&lt;/&gt; Code Execution Platform</h1></a>
+            </div>
+            <nav class="nav-links">
+                <a href="/problems.html" class="nav-active">Problems</a>
+                <div id="userArea" class="user-area"></div>
+            </nav>
+        </div>
+    </header>
+
+    <main class="container">
+        <div class="page-header">
+            <h2>Problems</h2>
+            <div class="filters">
+                <select id="difficultyFilter">
+                    <option value="">All Difficulties</option>
+                    <option value="EASY">Easy</option>
+                    <option value="MEDIUM">Medium</option>
+                    <option value="HARD">Hard</option>
+                </select>
+                <select id="tagFilter">
+                    <option value="">All Tags</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="problems-table-wrap">
+            <table class="problems-table">
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>Title</th>
+                        <th>Difficulty</th>
+                        <th>Tags</th>
+                    </tr>
+                </thead>
+                <tbody id="problemsBody">
+                    <tr><td colspan="4" class="empty-row">Loading...</td></tr>
+                </tbody>
+            </table>
+        </div>
+
+        <div class="pagination" id="pagination"></div>
+    </main>
+
+    <script src="auth.js"></script>
+    <script>
+        let currentPage = 1;
+        const pageSize = 20;
+
+        // Render user area
+        renderUserArea();
+
+        // Load tags for filter
+        async function loadTags() {
+            try {
+                const res = await fetch(`${API_BASE}/problems/tags`);
+                if (!res.ok) return;
+                const tags = await res.json();
+                const sel = document.getElementById("tagFilter");
+                tags.forEach(t => {
+                    const opt = document.createElement("option");
+                    opt.value = t.name;
+                    opt.textContent = t.name;
+                    sel.appendChild(opt);
+                });
+            } catch(e) {}
+        }
+
+        async function loadProblems() {
+            const difficulty = document.getElementById("difficultyFilter").value;
+            const tag = document.getElementById("tagFilter").value;
+            let url = `${API_BASE}/problems?page=${currentPage}&page_size=${pageSize}`;
+            if (difficulty) url += `&difficulty=${difficulty}`;
+            if (tag) url += `&tag=${tag}`;
+
+            try {
+                const headers = {};
+                const token = getAccessToken();
+                if (token) headers["Authorization"] = `Bearer ${token}`;
+
+                const res = await fetch(url, { headers });
+                if (!res.ok) return;
+                const data = await res.json();
+
+                if (!data.problems.length) {
+                    document.getElementById("problemsBody").innerHTML =
+                        '<tr><td colspan="5" class="empty-row">No problems found</td></tr>';
+                    document.getElementById("pagination").innerHTML = "";
+                    return;
+                }
+
+                document.getElementById("problemsBody").innerHTML = data.problems.map((p, i) => {
+                    let statusIcon = "";
+                    if (p.user_status === "solved") statusIcon = '<span class="status-solved" title="Solved">✓</span>';
+                    else if (p.user_status === "attempted") statusIcon = '<span class="status-attempted" title="Attempted">●</span>';
+
+                    return `
+                    <tr onclick="window.location='/solve.html?slug=${p.slug}'" class="clickable-row">
+                        <td class="id-cell">${statusIcon || (currentPage - 1) * pageSize + i + 1}</td>
+                        <td><strong>${escapeHtml(p.title)}</strong></td>
+                        <td><span class="diff diff-${p.difficulty.toLowerCase()}">${p.difficulty}</span></td>
+                        <td>${p.tags.map(t => `<span class="tag-pill">${escapeHtml(t.name)}</span>`).join(" ")}</td>
+                    </tr>`;
+                }).join("");
+
+                // Pagination
+                const totalPages = Math.ceil(data.total / pageSize);
+                let pagHtml = "";
+                if (currentPage > 1) pagHtml += `<button onclick="goPage(${currentPage-1})">&laquo; Prev</button>`;
+                pagHtml += `<span class="page-info">Page ${currentPage} of ${totalPages}</span>`;
+                if (currentPage < totalPages) pagHtml += `<button onclick="goPage(${currentPage+1})">Next &raquo;</button>`;
+                document.getElementById("pagination").innerHTML = pagHtml;
+            } catch(e) {
+                document.getElementById("problemsBody").innerHTML =
+                    '<tr><td colspan="5" class="empty-row">Failed to load problems</td></tr>';
+            }
+        }
+
+        function goPage(p) {
+            currentPage = p;
+            loadProblems();
+        }
+
+        document.getElementById("difficultyFilter").addEventListener("change", () => { currentPage = 1; loadProblems(); });
+        document.getElementById("tagFilter").addEventListener("change", () => { currentPage = 1; loadProblems(); });
+
+        function escapeHtml(text) {
+            const div = document.createElement("div");
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        loadTags();
+        loadProblems();
+    </script>
+</body>
+</html>

@@ -9,6 +9,7 @@ from app.models.models import (
     SubmissionEvent,
     Language,
     DeadLetterEvent,
+    TestCaseResult,
 )
 from app.common.enums import SubmissionStatus
 
@@ -25,6 +26,8 @@ class SubmissionRepository:
         source_code_size: int,
         max_retries: int = 3,
         user_id: uuid.UUID | None = None,
+        problem_id: uuid.UUID | None = None,
+        mode: str = "run",
     ) -> Submission:
         submission = Submission(
             language_id=language_id,
@@ -34,6 +37,8 @@ class SubmissionRepository:
             status=SubmissionStatus.PENDING.value,
             max_retries=max_retries,
             user_id=user_id,
+            problem_id=problem_id,
+            mode=mode,
         )
         self._session.add(submission)
         await self._session.flush()
@@ -42,7 +47,10 @@ class SubmissionRepository:
     async def get_by_id(self, submission_id: uuid.UUID) -> Submission | None:
         stmt = (
             select(Submission)
-            .options(selectinload(Submission.execution_result))
+            .options(
+                selectinload(Submission.execution_result),
+                selectinload(Submission.test_case_results),
+            )
             .where(Submission.id == submission_id)
         )
         result = await self._session.execute(stmt)

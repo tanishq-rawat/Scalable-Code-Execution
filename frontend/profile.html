@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Profile - Code Execution Platform</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <header>
+        <div class="container header-row">
+            <div>
+                <a href="/" class="logo-link"><h1>&lt;/&gt; Code Execution Platform</h1></a>
+            </div>
+            <nav class="nav-links">
+                <a href="/problems.html">Problems</a>
+                <div id="userArea" class="user-area"></div>
+            </nav>
+        </div>
+    </header>
+
+    <main class="container">
+        <!-- Profile header -->
+        <div class="profile-card">
+            <div class="profile-header">
+                <div class="profile-avatar" id="profileAvatar"></div>
+                <div>
+                    <h2 id="profileName">Loading...</h2>
+                    <p id="profileJoined" class="subtitle"></p>
+                </div>
+            </div>
+
+            <!-- Stats -->
+            <div class="stats-grid">
+                <div class="stat-card">
+                    <div class="stat-value" id="statTotal">-</div>
+                    <div class="stat-label">Total Submissions</div>
+                </div>
+                <div class="stat-card stat-accepted">
+                    <div class="stat-value" id="statAccepted">-</div>
+                    <div class="stat-label">Problems Solved</div>
+                </div>
+                <div class="stat-card stat-easy">
+                    <div class="stat-value" id="statEasy">-</div>
+                    <div class="stat-label">Easy</div>
+                </div>
+                <div class="stat-card stat-medium">
+                    <div class="stat-value" id="statMedium">-</div>
+                    <div class="stat-label">Medium</div>
+                </div>
+                <div class="stat-card stat-hard">
+                    <div class="stat-value" id="statHard">-</div>
+                    <div class="stat-label">Hard</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Heatmap -->
+        <div class="heatmap-section">
+            <h3>Submission Activity</h3>
+            <div class="heatmap-container" id="heatmapContainer"></div>
+            <div class="heatmap-legend">
+                <span class="heatmap-label">Less</span>
+                <span class="hm-cell hm-0"></span>
+                <span class="hm-cell hm-1"></span>
+                <span class="hm-cell hm-2"></span>
+                <span class="hm-cell hm-3"></span>
+                <span class="hm-cell hm-4"></span>
+                <span class="heatmap-label">More</span>
+            </div>
+        </div>
+
+        <!-- Recent submissions -->
+        <div class="submissions-section">
+            <h3>Recent Submissions</h3>
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Language</th>
+                        <th>Status</th>
+                        <th>Date</th>
+                    </tr>
+                </thead>
+                <tbody id="recentBody">
+                    <tr><td colspan="4" class="empty-row">Loading...</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </main>
+
+    <script src="auth.js"></script>
+    <script>
+        renderUserArea();
+
+        async function loadProfile() {
+            const user = getUser();
+            if (!user) {
+                window.location.href = "/login.html";
+                return;
+            }
+
+            // Could also support viewing other profiles via ?id=
+            const params = new URLSearchParams(window.location.search);
+            const userId = params.get("id") || user.id;
+
+            try {
+                const res = await fetch(`${API_BASE}/profile/${userId}`);
+                if (!res.ok) {
+                    document.getElementById("profileName").textContent = "Profile not found";
+                    return;
+                }
+                const profile = await res.json();
+
+                document.title = `${profile.display_name} - Profile`;
+                document.getElementById("profileName").textContent = profile.display_name;
+                document.getElementById("profileJoined").textContent =
+                    `Joined ${new Date(profile.created_at).toLocaleDateString()}`;
+
+                const avatarEl = document.getElementById("profileAvatar");
+                if (profile.picture_url) {
+                    avatarEl.innerHTML = `<img src="${profile.picture_url}" alt="avatar">`;
+                } else {
+                    avatarEl.textContent = profile.display_name.charAt(0).toUpperCase();
+                }
+
+                // Stats
+                document.getElementById("statTotal").textContent = profile.total_submissions;
+                document.getElementById("statAccepted").textContent = profile.accepted_count;
+                document.getElementById("statEasy").textContent = profile.easy_solved;
+                document.getElementById("statMedium").textContent = profile.medium_solved;
+                document.getElementById("statHard").textContent = profile.hard_solved;
+
+                // Heatmap
+                renderHeatmap(profile.heatmap);
+
+                // Recent submissions
+                if (profile.recent_submissions.length) {
+                    document.getElementById("recentBody").innerHTML = profile.recent_submissions.map(s => `
+                        <tr>
+                            <td class="id-cell">${s.id.substring(0, 8)}...</td>
+                            <td>${s.language}</td>
+                            <td><span class="badge badge-${s.status.toLowerCase()}">${s.status}</span></td>
+                            <td>${new Date(s.created_at).toLocaleString()}</td>
+                        </tr>
+                    `).join("");
+                } else {
+                    document.getElementById("recentBody").innerHTML =
+                        '<tr><td colspan="4" class="empty-row">No submissions yet</td></tr>';
+                }
+            } catch(e) {
+                document.getElementById("profileName").textContent = "Failed to load profile";
+            }
+        }
+
+        function renderHeatmap(heatmap) {
+            const container = document.getElementById("heatmapContainer");
+            const today = new Date();
+            const oneYearAgo = new Date(today);
+            oneYearAgo.setFullYear(today.getFullYear() - 1);
+
+            // Build a map of date -> count
+            const countMap = {};
+            heatmap.forEach(entry => { countMap[entry.date] = entry.count; });
+
+            // Generate 52 weeks x 7 days grid
+            const weeks = [];
+            let currentDate = new Date(oneYearAgo);
+            // Align to Sunday
+            currentDate.setDate(currentDate.getDate() - currentDate.getDay());
+
+            while (currentDate <= today) {
+                const week = [];
+                for (let d = 0; d < 7; d++) {
+                    const dateStr = currentDate.toISOString().split("T")[0];
+                    const count = countMap[dateStr] || 0;
+                    const level = count === 0 ? 0 : count <= 2 ? 1 : count <= 4 ? 2 : count <= 6 ? 3 : 4;
+                    week.push({ date: dateStr, count, level });
+                    currentDate.setDate(currentDate.getDate() + 1);
+                }
+                weeks.push(week);
+            }
+
+            let html = '<div class="heatmap-grid">';
+            weeks.forEach(week => {
+                html += '<div class="heatmap-week">';
+                week.forEach(day => {
+                    html += `<div class="hm-cell hm-${day.level}" title="${day.date}: ${day.count} submissions"></div>`;
+                });
+                html += '</div>';
+            });
+            html += '</div>';
+            container.innerHTML = html;
+        }
+
+        loadProfile();
+    </script>
+</body>
+</html>

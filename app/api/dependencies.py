@@ -46,3 +46,12 @@ async def get_optional_user(
         return await auth_service.get_current_user(uuid.UUID(user_id))
     except AppException:
         return None
+
+
+async def get_admin_user(
+    user: User = Depends(get_current_user),
+) -> User:
+    """Require the current user to be an admin."""
+    if not user.is_admin:
+        raise AppException("Admin access required", status_code=403)
+    return user

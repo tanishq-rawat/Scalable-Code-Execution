@@ -11,6 +11,11 @@ from app.models.models import (  # noqa: F401 - ensure models are imported
     ExecutionResult,
     SubmissionEvent,
     DeadLetterEvent,
+    Problem,
+    Tag,
+    ProblemTag,
+    TestCase,
+    TestCaseResult,
 )
 
 config = context.config

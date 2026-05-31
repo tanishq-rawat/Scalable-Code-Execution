@@ -1,6 +1,6 @@
 # Scalable Code Execution Platform
 
-A production-grade, scalable, secure, asynchronous code execution engine supporting Python, Java, C++, and JavaScript — with user authentication (email/password + Google OAuth) and JWT-based session management.
+A production-grade, scalable, secure, asynchronous code execution engine supporting Python, Java, C++, and JavaScript — with user authentication (email/password + Google OAuth), JWT-based session management, a problem bank with judge mode (test case validation), and user profiles with submission analytics.
 
 ## Architecture
 
@@ -30,6 +30,8 @@ A production-grade, scalable, secure, asynchronous code execution engine support
 
 ## Execution Flow
 
+### Plain Execution (no problem)
+
 ```
 1. Client POST /api/v1/submissions {language, source_code}
 2. API validates → uploads source to S3 → creates DB record (PENDING)
@@ -40,6 +42,30 @@ A production-grade, scalable, secure, asynchronous code execution engine support
 7. Captures stdout, stderr, exit code, execution time, memory usage
 8. Stores result in DB + Redis cache
 9. Client polls GET /api/v1/submissions/{id} for result
+```
+
+### Judge Mode (problem submission)
+
+```
+1. Client POST /api/v1/submissions {language, source_code, problem_id, mode}
+2. API validates → uploads source to S3 → creates DB record with problem_id & mode
+3. Publishes execution message (with mode) to SQS → status becomes QUEUED
+4. Worker polls SQS → picks up message → status becomes PROCESSING
+5. Worker downloads source from S3 + fetches test cases from DB
+   - mode="run"  → sample (public) test cases only
+   - mode="submit" → all non-sample (private) test cases
+6. For each test case:
+   a. Execute code in Docker with stdin = test_case.input_data
+   b. Compare actual_output vs expected_output (whitespace-trimmed)
+   c. Store TestCaseResult (passed, actual_output, execution_time_ms)
+7. Final status:
+   - All passed → ACCEPTED
+   - Any failed → WRONG_ANSWER
+   - Compile error → COMPILATION_ERROR
+   - Timeout → TIMEOUT
+8. Client polls GET /api/v1/submissions/{id} for result + per-test-case results
+   - Run mode: full input/expected/actual visible
+   - Submit mode: test case details hidden (only pass/fail)
 ```
 
 ## Sequence Diagram
@@ -98,7 +124,7 @@ Client              API                S3          SQS         Worker          D
 |---------|-----------|-----|
 | **Strategy** | `BaseExecutor` + language executors | Each language has different compile/run commands; swap at runtime |
 | **Factory** | `ExecutorFactory` | Centralizes executor creation; adding a language = 1 class + 1 registration |
-| **Repository** | `SubmissionRepository`, `UserRepository` | Decouples business logic from SQLAlchemy queries |
+| **Repository** | `SubmissionRepository`, `UserRepository`, `ProblemRepository` | Decouples business logic from SQLAlchemy queries |
 | **Dependency Injection** | FastAPI `Depends()` | Testable, loosely coupled service layer |
 | **Unit of Work** | DB session management | Transaction boundary per request |
 
@@ -114,24 +140,43 @@ Client              API                S3          SQS         Worker          D
 │ picture_url │     │ language_name    │     │ stderr            │
 │ google_id   │     │ status           │     │ exit_code         │
 │ hashed_pwd  │     │ s3_source_key    │     │ execution_time_ms │
-│ is_active   │     │ source_code_size │     │ memory_used_mb    │
-│ created_at  │     │ retry_count      │     │ error_message     │
-│ updated_at  │     │ max_retries      │     │ created_at        │
-└─────────────┘     │ created_at       │     └───────────────────┘
-                    │ updated_at       │
-┌─────────────┐     └───────┬──────────┘
-│  languages  │◀────────────┘ (language_id FK)
-├─────────────┤
-│ id (PK)     │
-│ name        │
-│ display_name│
-│ extension   │
-│ docker_image│
-│ compile_cmd │
-│ run_command │
-│ is_active   │
-│ created_at  │
-└─────────────┘
+│ is_admin    │     │ source_code_size │     │ memory_used_mb    │
+│ is_active   │     │ problem_id (FK)  │     │ error_message     │
+│ created_at  │     │ mode             │     │ created_at        │
+│ updated_at  │     │ retry_count      │     └───────────────────┘
+└─────────────┘     │ max_retries      │
+                    │ created_at       │     ┌───────────────────┐
+                    │ updated_at       │     │ test_case_results │
+┌─────────────┐     └──┬───────────────┘     ├───────────────────┤
+│  languages  │◀───────┘ (language_id FK)    │ id (PK)           │
+├─────────────┤                              │ submission_id(FK) │
+│ id (PK)     │     ┌──────────────────┐     │ test_case_id (FK) │
+│ name        │     │    problems      │     │ passed            │
+│ display_name│     ├──────────────────┤     │ actual_output     │
+│ extension   │     │ id (PK)          │     │ expected_output   │
+│ docker_image│     │ title            │     │ execution_time_ms │
+│ compile_cmd │     │ slug (unique)    │     │ stderr            │
+│ run_command │     │ description_md   │     │ order             │
+│ is_active   │     │ constraints      │     └───────────────────┘
+│ created_at  │     │ difficulty       │
+└─────────────┘     │ image_url        │     ┌──────────────────┐
+                    │ is_active        │     │   test_cases     │
+                    │ created_by (FK)  │     ├──────────────────┤
+                    │ created_at       │     │ id (PK)          │
+                    │ updated_at       │     │ problem_id (FK)  │
+                    └──────┬───────────┘     │ input_data       │
+                           │                 │ expected_output  │
+                    ┌──────▼───────┐         │ is_sample        │
+                    │ problem_tags │         │ order            │
+                    ├──────────────┤         └──────────────────┘
+                    │ problem_id   │
+                    │ tag_id       │         ┌──────────────────┐
+                    └──────┬───────┘         │      tags        │
+                           │                 ├──────────────────┤
+                           └────────────────▶│ id (PK)          │
+                                             │ name (unique)    │
+                                             └──────────────────┘
+
               ┌─────────────────────────┐     ┌────────────────────┐
               │  submission_events      │     │ dead_letter_events │
               ├─────────────────────────┤     ├────────────────────┤
@@ -156,6 +201,7 @@ Client              API                S3          SQS         Worker          D
 | Compilation failure | Exit code 2 detected → COMPILATION_ERROR status |
 | Runtime exception | Non-zero exit code → RUNTIME_ERROR status |
 | Timeout | Docker container killed → TIMEOUT status |
+| Test case mismatch | Actual output ≠ expected output → WRONG_ANSWER status |
 | Max retries exceeded | Message moves to DLQ → recorded in dead_letter_events |
 
 ## Quick Start
@@ -224,11 +270,36 @@ python -m app.workers.worker
 
 | Method | Path | Description |
 |--------|------|-------------|
-| POST | `/api/v1/submissions` | Submit code for execution (auth optional) |
-| GET | `/api/v1/submissions/{id}` | Get submission details + result |
+| POST | `/api/v1/submissions` | Submit code for execution (with optional `problem_id` and `mode`) |
+| GET | `/api/v1/submissions/{id}` | Get submission details + result + test case results |
 | GET | `/api/v1/submissions` | List submissions (paginated) |
 | GET | `/api/v1/health` | Health check (all services) |
 | GET | `/api/v1/workers/stats` | Queue and worker statistics |
+
+#### Problems (Public)
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/v1/problems` | List problems (paginated, filterable by difficulty/tag) |
+| GET | `/api/v1/problems/tags` | List all tags (for filter dropdowns) |
+| GET | `/api/v1/problems/{slug}` | Get problem detail (sample test cases only) |
+
+#### Problems (Admin)
+
+| Method | Path | Description |
+|--------|------|-------------|
+| POST | `/api/v1/admin/problems` | Create problem with test cases (requires `is_admin`) |
+| PUT | `/api/v1/admin/problems/{id}` | Update problem metadata & tags |
+| GET | `/api/v1/admin/problems/{id}` | Get problem with all test cases (including private) |
+| GET | `/api/v1/admin/problems` | List all problems (including inactive) |
+| POST | `/api/v1/admin/problems/{id}/testcases` | Add test cases to existing problem |
+
+#### User Profile
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/v1/profile` | Current user's profile + stats |
+| GET | `/api/v1/profile/{user_id}` | Public profile for any user |
 
 ## Redis Cache Strategy
 
@@ -237,6 +308,28 @@ python -m app.workers.worker
 | `submission:status:{id}` | 5 min | Cache submission status for fast polling |
 | `submission:result:{id}` | 1 hour | Cache execution results |
 | `worker:lock:{id}` | 2 min | Prevent duplicate processing across workers |
+
+## Submission Modes
+
+| Mode | Test Cases Used | Result Visibility | Use Case |
+|------|----------------|-------------------|----------|
+| `run` | Sample (public) test cases only | Full input, expected output, and actual output shown | Quick testing while solving |
+| `submit` | All non-sample (private) test cases | Only pass/fail per test case; inputs/expected hidden | Final submission for grading |
+
+**Submission Statuses:**
+
+| Status | Meaning |
+|--------|--------|
+| `PENDING` | Submission created, not yet queued |
+| `QUEUED` | Message published to SQS |
+| `PROCESSING` | Worker picked up the message |
+| `COMPLETED` | Plain execution finished (no problem) |
+| `ACCEPTED` | All test cases passed (judge mode) |
+| `WRONG_ANSWER` | One or more test cases failed (judge mode) |
+| `COMPILATION_ERROR` | Code failed to compile |
+| `RUNTIME_ERROR` | Non-zero exit code during execution |
+| `TIMEOUT` | Execution exceeded time limit |
+| `FAILED` | Internal execution failure |
 
 ## Adding a New Language
 
@@ -281,23 +374,30 @@ _executors = {
 ```
 app/
 ├── api/
-│   ├── dependencies.py          # Auth dependencies (get_current_user, get_optional_user)
+│   ├── dependencies.py          # Auth dependencies (get_current_user, get_optional_user, get_admin_user)
 │   └── v1/endpoints/
 │       ├── auth.py              # Auth endpoints (signup, login, google, refresh, me)
-│       └── submissions.py       # Code execution endpoints
-├── models/models.py             # ORM models (User, Language, Submission, etc.)
+│       ├── submissions.py       # Code execution endpoints
+│       ├── problems.py          # Problem CRUD + admin endpoints
+│       ├── profile.py           # User profile + stats + heatmap
+│       └── health.py            # Health check endpoint
+├── models/models.py             # ORM models (User, Language, Submission, Problem, Tag, TestCase, TestCaseResult, etc.)
 ├── repositories/
 │   ├── repositories.py          # Submission, ExecutionResult, Language, DeadLetter repos
-│   └── user_repository.py       # User CRUD operations
+│   ├── user_repository.py       # User CRUD operations
+│   └── problem_repository.py   # Problem, Tag, TestCase CRUD with slug generation
 ├── schemas/
 │   ├── schemas.py               # Submission request/response schemas
-│   └── auth.py                  # Auth request/response schemas
+│   ├── auth.py                  # Auth request/response schemas
+│   └── problem.py               # Problem, Tag, TestCase request/response schemas
 ├── services/
 │   ├── auth_service.py          # JWT + Google OAuth + password hashing
-│   ├── submission_service.py    # Submission creation + retrieval
-│   └── execution_service.py     # Code execution orchestration
+│   ├── submission_service.py    # Submission creation + retrieval + test case results
+│   ├── execution_service.py     # Code execution + test case validation (judge mode)
+│   └── problem_service.py       # Problem management + user solve status
+├── common/enums.py              # SubmissionMode (run/submit), Difficulty, SubmissionStatus
 ├── executors/                   # Strategy pattern language executors
-├── workers/worker.py            # SQS polling worker
+├── workers/worker.py            # SQS polling worker (supports judge mode)
 ├── storage/s3.py                # S3 file storage
 ├── queue/sqs.py                 # SQS message queue
 ├── cache/redis.py               # Redis caching
@@ -305,6 +405,10 @@ app/
 frontend/
 ├── index.html                   # Main editor page (with user header)
 ├── login.html                   # Login/Signup page + Google OAuth
+├── problems.html                # Problem listing with filters (difficulty, tags, status badges)
+├── solve.html                   # Problem solver (editor + Run/Submit + test case results)
+├── admin.html                   # Admin panel (create/edit problems + test cases)
+├── profile.html                 # User profile (stats, heatmap, recent submissions)
 ├── app.js                       # Editor logic + auth-aware API calls
 ├── auth.js                      # Auth forms, token management
 └── style.css                    # Dark theme styles

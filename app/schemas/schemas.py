@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 from pydantic import BaseModel, Field, field_validator
-from app.common.enums import SubmissionStatus, SupportedLanguage
+from app.common.enums import SubmissionStatus, SupportedLanguage, SubmissionMode
 
 
 # ---- Request Schemas ----
@@ -15,6 +15,8 @@ class SubmissionCreate(BaseModel):
         max_length=65536,
         description="Source code to execute",
     )
+    problem_id: uuid.UUID | None = None
+    mode: SubmissionMode = SubmissionMode.RUN
 
     @field_validator("source_code")
     @classmethod
@@ -31,6 +33,7 @@ class SubmissionResponse(BaseModel):
     id: uuid.UUID
     language: str
     status: SubmissionStatus
+    mode: str = "run"
     created_at: datetime
     updated_at: datetime
 
@@ -48,14 +51,31 @@ class ExecutionResultResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class TestCaseResultResponse(BaseModel):
+    test_case_id: uuid.UUID
+    passed: bool
+    actual_output: str | None = None
+    expected_output: str
+    input_data: str | None = None  # only shown for public test cases
+    execution_time_ms: float | None = None
+    stderr: str | None = None
+    order: int = 0
+
+    model_config = {"from_attributes": True}
+
+
 class SubmissionDetailResponse(BaseModel):
     id: uuid.UUID
     language: str
     status: SubmissionStatus
+    mode: str = "run"
     retry_count: int
     created_at: datetime
     updated_at: datetime
     execution_result: ExecutionResultResponse | None = None
+    test_case_results: list[TestCaseResultResponse] = []
+    total_tests: int = 0
+    passed_tests: int = 0
 
     model_config = {"from_attributes": True}
 
@@ -95,5 +115,7 @@ class ExecutionMessage(BaseModel):
     submission_id: str
     language: str
     s3_source_key: str
+    problem_id: str | None = None
+    mode: str = "run"
     retry_count: int = 0
     max_retries: int = 3

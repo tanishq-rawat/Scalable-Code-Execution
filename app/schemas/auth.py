@@ -40,6 +40,7 @@ class UserResponse(BaseModel):
     email: str
     display_name: str
     picture_url: str | None = None
+    is_admin: bool = False
     created_at: datetime
 
     model_config = {"from_attributes": True}

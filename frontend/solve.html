@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Solve - Code Execution Platform</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <header>
+        <div class="container header-row">
+            <div>
+                <a href="/" class="logo-link"><h1>&lt;/&gt; Code Execution Platform</h1></a>
+            </div>
+            <nav class="nav-links">
+                <a href="/problems.html">Problems</a>
+                <div id="userArea" class="user-area"></div>
+            </nav>
+        </div>
+    </header>
+
+    <main class="solve-layout">
+        <!-- Left: Problem description -->
+        <div class="solve-left">
+            <div class="problem-header">
+                <h2 id="problemTitle">Loading...</h2>
+                <span id="problemDifficulty" class="diff"></span>
+            </div>
+            <div id="problemTags" class="problem-tags"></div>
+            <div id="problemDescription" class="problem-description markdown-body"></div>
+            <div id="problemConstraints" class="problem-constraints" style="display:none;">
+                <h4>Constraints</h4>
+                <pre id="constraintsText"></pre>
+            </div>
+            <div id="sampleCases" class="sample-cases"></div>
+        </div>
+
+        <!-- Right: Editor + Output -->
+        <div class="solve-right">
+            <div class="editor-section">
+                <div class="editor-header">
+                    <div class="language-selector">
+                        <label for="language">Language:</label>
+                        <select id="language">
+                            <option value="python" selected>Python 3</option>
+                            <option value="java">Java 21</option>
+                            <option value="cpp">C++ 17</option>
+                            <option value="javascript">Node.js 20</option>
+                        </select>
+                    </div>
+                <div class="editor-actions">
+                    <button id="runBtn" class="btn btn-secondary">
+                        <span class="btn-text">▶ Run</span>
+                        <span class="btn-loading" style="display:none;">⏳ Running...</span>
+                    </button>
+                    <button id="submitBtn" class="btn btn-primary">
+                        <span class="btn-text">✓ Submit</span>
+                        <span class="btn-loading" style="display:none;">⏳ Judging...</span>
+                    </button>
+                </div>
+                </div>
+                <textarea id="codeEditor" placeholder="Write your solution here..." spellcheck="false"></textarea>
+            </div>
+
+            <div class="output-section">
+                <div class="output-header">
+                    <h3>Output</h3>
+                    <div id="statusBadge" class="badge" style="display:none;"></div>
+                </div>
+                <div id="resultPanel" class="result-panel">
+                    <div class="placeholder-text">Submit your solution to see results</div>
+                </div>
+                <div id="metricsPanel" class="metrics-panel" style="display:none;">
+                    <div class="metric">
+                        <span class="metric-label">Exit Code</span>
+                        <span id="exitCode" class="metric-value">-</span>
+                    </div>
+                    <div class="metric">
+                        <span class="metric-label">Time</span>
+                        <span id="execTime" class="metric-value">-</span>
+                    </div>
+                    <div class="metric">
+                        <span class="metric-label">Memory</span>
+                        <span id="memUsage" class="metric-value">-</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script src="auth.js"></script>
+    <script>
+        const POLL_INTERVAL_MS = 1500;
+        const TERMINAL_STATUSES = new Set([
+            "COMPLETED","FAILED","TIMEOUT","COMPILATION_ERROR","RUNTIME_ERROR",
+            "ACCEPTED","WRONG_ANSWER"
+        ]);
+
+        const BOILERPLATE = {
+            python: '# Write your solution here\n',
+            java: 'import java.util.*;\n\npublic class solution {\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n        // Your solution here\n    }\n}\n',
+            cpp: '#include <iostream>\nusing namespace std;\n\nint main() {\n    // Your solution here\n    return 0;\n}\n',
+            javascript: '// Write your solution here\n',
+        };
+
+        let currentPollTimer = null;
+        let currentProblem = null;
+        let currentMode = "run";
+
+        const languageSelect = document.getElementById("language");
+        const codeEditor = document.getElementById("codeEditor");
+        const runBtn = document.getElementById("runBtn");
+        const submitBtn = document.getElementById("submitBtn");
+        const statusBadge = document.getElementById("statusBadge");
+        const resultPanel = document.getElementById("resultPanel");
+        const metricsPanel = document.getElementById("metricsPanel");
+
+        renderUserArea();
+
+        // Tab support
+        codeEditor.addEventListener("keydown", (e) => {
+            if (e.key === "Tab") {
+                e.preventDefault();
+                const s = codeEditor.selectionStart;
+                codeEditor.value = codeEditor.value.substring(0, s) + "    " + codeEditor.value.substring(codeEditor.selectionEnd);
+                codeEditor.selectionStart = codeEditor.selectionEnd = s + 4;
+            }
+        });
+
+        languageSelect.addEventListener("change", () => {
+            codeEditor.value = BOILERPLATE[languageSelect.value] || "";
+        });
+
+        // Load problem
+        async function loadProblem() {
+            const params = new URLSearchParams(window.location.search);
+            const slug = params.get("slug");
+            if (!slug) { document.getElementById("problemTitle").textContent = "No problem specified"; return; }
+
+            try {
+                const token = getAccessToken();
+                const headers = {};
+                if (token) headers["Authorization"] = `Bearer ${token}`;
+
+                const res = await fetch(`${API_BASE}/problems/${slug}`, { headers });
+                if (!res.ok) { document.getElementById("problemTitle").textContent = "Problem not found"; return; }
+                currentProblem = await res.json();
+
+                document.title = `${currentProblem.title} - Code Execution Platform`;
+                document.getElementById("problemTitle").textContent = currentProblem.title;
+
+                const diffEl = document.getElementById("problemDifficulty");
+                diffEl.textContent = currentProblem.difficulty;
+                diffEl.className = `diff diff-${currentProblem.difficulty.toLowerCase()}`;
+
+                document.getElementById("problemTags").innerHTML =
+                    currentProblem.tags.map(t => `<span class="tag-pill">${escapeHtml(t.name)}</span>`).join(" ");
+
+                document.getElementById("problemDescription").innerHTML = simpleMarkdown(currentProblem.description_md);
+
+                if (currentProblem.constraints) {
+                    document.getElementById("problemConstraints").style.display = "block";
+                    document.getElementById("constraintsText").textContent = currentProblem.constraints;
+                }
+
+                // Sample test cases
+                if (currentProblem.sample_test_cases.length) {
+                    document.getElementById("sampleCases").innerHTML = `
+                        <h4>Examples</h4>
+                        ${currentProblem.sample_test_cases.map((tc, i) => `
+                            <div class="sample-case">
+                                <div class="sample-io">
+                                    <div><strong>Input:</strong><pre>${escapeHtml(tc.input_data)}</pre></div>
+                                    <div><strong>Output:</strong><pre>${escapeHtml(tc.expected_output)}</pre></div>
+                                </div>
+                            </div>
+                        `).join("")}
+                    `;
+                }
+
+                codeEditor.value = BOILERPLATE[languageSelect.value] || "";
+            } catch(e) {
+                document.getElementById("problemTitle").textContent = "Failed to load problem";
+            }
+        }
+
+        // Run (public test cases)
+        runBtn.addEventListener("click", () => executeCode("run"));
+
+        // Submit (private test cases)
+        submitBtn.addEventListener("click", () => executeCode("submit"));
+
+        async function executeCode(mode) {
+            const sourceCode = codeEditor.value.trim();
+            if (!sourceCode || !currentProblem) return;
+
+            currentMode = mode;
+            setLoading(true);
+            resultPanel.innerHTML = `<div class="placeholder-text">${mode === "submit" ? "Judging against test cases..." : "Running against sample cases..."}</div>`;
+            metricsPanel.style.display = "none";
+
+            try {
+                const headers = { "Content-Type": "application/json" };
+                const token = getAccessToken();
+                if (token) headers["Authorization"] = `Bearer ${token}`;
+
+                const res = await fetch(`${API_BASE}/submissions`, {
+                    method: "POST",
+                    headers,
+                    body: JSON.stringify({
+                        language: languageSelect.value,
+                        source_code: sourceCode,
+                        problem_id: currentProblem.id,
+                        mode: mode,
+                    }),
+                });
+
+                if (!res.ok) {
+                    const err = await res.json();
+                    resultPanel.innerHTML = `<div class="stderr">${escapeHtml(err.detail || "Submission failed")}</div>`;
+                    setLoading(false);
+                    return;
+                }
+
+                const data = await res.json();
+                updateStatus(data.status);
+                startPolling(data.id);
+            } catch(e) {
+                resultPanel.innerHTML = `<div class="stderr">Network error: ${escapeHtml(e.message)}</div>`;
+                setLoading(false);
+            }
+        }
+
+        function startPolling(submissionId) {
+            if (currentPollTimer) clearInterval(currentPollTimer);
+            currentPollTimer = setInterval(async () => {
+                try {
+                    const res = await fetch(`${API_BASE}/submissions/${submissionId}`);
+                    if (!res.ok) return;
+                    const data = await res.json();
+                    updateStatus(data.status);
+                    if (TERMINAL_STATUSES.has(data.status)) {
+                        clearInterval(currentPollTimer);
+                        currentPollTimer = null;
+                        setLoading(false);
+                        showResult(data);
+                    }
+                } catch(e) {}
+            }, POLL_INTERVAL_MS);
+        }
+
+        function updateStatus(st) {
+            statusBadge.style.display = "inline-block";
+            statusBadge.textContent = st.replace("_", " ");
+            statusBadge.className = "badge badge-" + st.toLowerCase();
+        }
+
+        function showResult(data) {
+            let html = "";
+
+            // Show test case results if available
+            if (data.test_case_results && data.test_case_results.length) {
+                const passed = data.passed_tests;
+                const total = data.total_tests;
+                const allPassed = passed === total;
+
+                html += `<div class="tc-summary ${allPassed ? "tc-summary-pass" : "tc-summary-fail"}">`;
+                html += `<strong>${allPassed ? "✓ All Passed" : "✗ Some Failed"}</strong>`;
+                html += ` — ${passed}/${total} test cases passed`;
+                html += `</div>`;
+
+                data.test_case_results.forEach((tcr, i) => {
+                    html += `<div class="tc-result ${tcr.passed ? "tc-pass" : "tc-fail"}">`;
+                    html += `<div class="tc-result-header">`;
+                    html += `<span class="tc-result-icon">${tcr.passed ? "✓" : "✗"}</span>`;
+                    html += `<span>Test Case ${i + 1}</span>`;
+                    if (tcr.execution_time_ms != null) html += `<span class="tc-time">${tcr.execution_time_ms.toFixed(0)}ms</span>`;
+                    html += `</div>`;
+
+                    // Show input/expected/actual for run mode (public cases)
+                    if (tcr.input_data != null) {
+                        html += `<div class="tc-detail">`;
+                        html += `<div><strong>Input:</strong><pre>${escapeHtml(tcr.input_data)}</pre></div>`;
+                        html += `<div><strong>Expected:</strong><pre>${escapeHtml(tcr.expected_output)}</pre></div>`;
+                        if (!tcr.passed && tcr.actual_output != null) {
+                            html += `<div><strong>Got:</strong><pre class="tc-wrong">${escapeHtml(tcr.actual_output)}</pre></div>`;
+                        }
+                        html += `</div>`;
+                    }
+
+                    // For submit mode show just pass/fail
+                    if (tcr.input_data == null && !tcr.passed) {
+                        if (tcr.stderr) html += `<div class="tc-detail"><div class="stderr">${escapeHtml(tcr.stderr)}</div></div>`;
+                    }
+
+                    html += `</div>`;
+                });
+            } else {
+                // Fallback: show raw execution result (for non-problem submissions)
+                const r = data.execution_result;
+                if (r) {
+                    if (r.stdout) html += `<div class="stdout">${escapeHtml(r.stdout)}</div>`;
+                    if (r.stderr) html += `<div class="stderr">${escapeHtml(r.stderr)}</div>`;
+                    if (r.error_message && !r.stderr) html += `<div class="stderr">${escapeHtml(r.error_message)}</div>`;
+                }
+                if (!html) html = '<span class="placeholder-text">No output</span>';
+            }
+
+            resultPanel.innerHTML = html;
+
+            // Show metrics
+            const r = data.execution_result;
+            if (r) {
+                metricsPanel.style.display = "flex";
+                document.getElementById("exitCode").textContent = r.exit_code ?? "-";
+                document.getElementById("execTime").textContent = r.execution_time_ms != null ? r.execution_time_ms.toFixed(1) + " ms" : "-";
+                document.getElementById("memUsage").textContent = r.memory_used_mb != null ? r.memory_used_mb.toFixed(2) + " MB" : "-";
+            }
+        }
+
+        function setLoading(l) {
+            runBtn.disabled = l;
+            submitBtn.disabled = l;
+            [runBtn, submitBtn].forEach(btn => {
+                btn.querySelector(".btn-text").style.display = l ? "none" : "inline";
+                btn.querySelector(".btn-loading").style.display = l ? "inline" : "none";
+            });
+        }
+
+        function escapeHtml(text) {
+            const div = document.createElement("div");
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        function simpleMarkdown(md) {
+            let html = md
+                .replace(/```(\w*)\n([\s\S]*?)```/g, '<pre><code>$2</code></pre>')
+                .replace(/`([^`]+)`/g, '<code>$1</code>')
+                .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+                .replace(/^### (.+)$/gm, '<h3>$1</h3>')
+                .replace(/^## (.+)$/gm, '<h3>$1</h3>')
+                .replace(/^# (.+)$/gm, '<h2>$1</h2>')
+                .replace(/^- (.+)$/gm, '<li>$1</li>')
+                .replace(/\n\n/g, '</p><p>')
+                .replace(/\n/g, '<br>');
+            return `<p>${html}</p>`;
+        }
+
+        loadProblem();
+    </script>
+</body>
+</html>

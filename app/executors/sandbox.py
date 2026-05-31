@@ -33,6 +33,7 @@ class DockerSandbox:
         self,
         source_code: str,
         executor: BaseExecutor,
+        stdin: str | None = None,
         timeout: int | None = None,
         max_memory_mb: int | None = None,
         max_cpu_cores: int | None = None,
@@ -52,6 +53,13 @@ class DockerSandbox:
             source_path = os.path.join(tmpdir, filename)
             with open(source_path, "w") as f:
                 f.write(source_code)
+
+            # Write stdin input file if provided
+            if stdin:
+                input_path = os.path.join(tmpdir, "input.txt")
+                with open(input_path, "w") as f:
+                    f.write(stdin)
+                exec_script = exec_script.rstrip() + " < /code/input.txt\n"
 
             # Write execution script
             script_path = os.path.join(tmpdir, "run.sh")

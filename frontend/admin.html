@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin - Code Execution Platform</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <header>
+        <div class="container header-row">
+            <div>
+                <a href="/" class="logo-link"><h1>&lt;/&gt; Admin Panel</h1></a>
+            </div>
+            <nav class="nav-links">
+                <a href="/problems.html">Problems</a>
+                <div id="userArea" class="user-area"></div>
+            </nav>
+        </div>
+    </header>
+
+    <main class="container">
+        <div class="page-header">
+            <h2>Manage Problems</h2>
+            <button class="btn btn-primary" onclick="showCreateForm()">+ New Problem</button>
+        </div>
+
+        <!-- Create / Edit Form (hidden by default) -->
+        <div id="problemForm" class="auth-card" style="display:none; max-width:800px;">
+            <h3 id="formTitle">Create Problem</h3>
+            <form id="createForm" class="auth-form">
+                <div class="form-group">
+                    <label for="pTitle">Title</label>
+                    <input type="text" id="pTitle" required maxlength="255">
+                </div>
+                <div class="form-group">
+                    <label for="pDifficulty">Difficulty</label>
+                    <select id="pDifficulty">
+                        <option value="EASY">Easy</option>
+                        <option value="MEDIUM" selected>Medium</option>
+                        <option value="HARD">Hard</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="pTags">Tags (comma separated)</label>
+                    <input type="text" id="pTags" placeholder="array, dynamic-programming">
+                </div>
+                <div class="form-group">
+                    <label for="pDescription">Description (Markdown)</label>
+                    <textarea id="pDescription" rows="12" required style="width:100%;background:#0d1117;color:#c9d1d9;border:1px solid #30363d;border-radius:6px;padding:10px;font-family:monospace;font-size:13px;resize:vertical;"></textarea>
+                </div>
+                <div class="form-group">
+                    <label for="pConstraints">Constraints (optional)</label>
+                    <textarea id="pConstraints" rows="3" style="width:100%;background:#0d1117;color:#c9d1d9;border:1px solid #30363d;border-radius:6px;padding:10px;font-family:monospace;font-size:13px;resize:vertical;"></textarea>
+                </div>
+                <div class="form-group">
+                    <label for="pImage">Image URL (optional)</label>
+                    <input type="url" id="pImage" placeholder="https://...">
+                </div>
+
+                <h4 style="margin:16px 0 8px;color:#c9d1d9;">Test Cases</h4>
+                <div id="testCasesContainer"></div>
+                <button type="button" class="btn btn-sm" style="margin:8px 0;" onclick="addTestCaseRow()">+ Add Test Case</button>
+
+                <div id="formError" class="form-error" style="display:none;"></div>
+                <div style="display:flex;gap:8px;margin-top:16px;">
+                    <button type="submit" class="btn btn-primary">Save Problem</button>
+                    <button type="button" class="btn btn-logout" onclick="hideForm()">Cancel</button>
+                </div>
+            </form>
+        </div>
+
+        <!-- Problems list -->
+        <div class="problems-table-wrap">
+            <table class="problems-table">
+                <thead>
+                    <tr>
+                        <th>Title</th>
+                        <th>Difficulty</th>
+                        <th>Tags</th>
+                        <th>Active</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody id="adminProblemsBody">
+                    <tr><td colspan="5" class="empty-row">Loading...</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </main>
+
+    <script src="auth.js"></script>
+    <script>
+        let editingId = null;
+
+        renderUserArea();
+
+        // Check admin
+        const user = getUser();
+        if (!user || !user.is_admin) {
+            document.querySelector("main").innerHTML = '<div class="auth-card"><h3>Access Denied</h3><p style="color:#8b949e;">Admin privileges required.</p><a href="/" class="btn btn-primary" style="margin-top:12px;display:inline-block;">Back to Home</a></div>';
+        }
+
+        function addTestCaseRow(input = "", output = "", isSample = false) {
+            const container = document.getElementById("testCasesContainer");
+            const idx = container.children.length;
+            const div = document.createElement("div");
+            div.className = "test-case-row";
+            div.innerHTML = `
+                <div style="display:flex;gap:8px;margin-bottom:8px;">
+                    <div style="flex:1;">
+                        <label style="font-size:0.75rem;color:#8b949e;">Input</label>
+                        <textarea class="tc-input" rows="2" required style="width:100%;background:#0d1117;color:#c9d1d9;border:1px solid #30363d;border-radius:4px;padding:6px;font-family:monospace;font-size:12px;">${escapeHtml(input)}</textarea>
+                    </div>
+                    <div style="flex:1;">
+                        <label style="font-size:0.75rem;color:#8b949e;">Expected Output</label>
+                        <textarea class="tc-output" rows="2" required style="width:100%;background:#0d1117;color:#c9d1d9;border:1px solid #30363d;border-radius:4px;padding:6px;font-family:monospace;font-size:12px;">${escapeHtml(output)}</textarea>
+                    </div>
+                    <div style="display:flex;flex-direction:column;justify-content:center;gap:4px;">
+                        <label style="font-size:0.7rem;color:#8b949e;"><input type="checkbox" class="tc-sample" ${isSample ? "checked" : ""}> Sample</label>
+                        <button type="button" class="btn btn-sm btn-logout" onclick="this.closest('.test-case-row').remove()">✕</button>
+                    </div>
+                </div>
+            `;
+            container.appendChild(div);
+        }
+
+        function showCreateForm() {
+            editingId = null;
+            document.getElementById("formTitle").textContent = "Create Problem";
+            document.getElementById("createForm").reset();
+            document.getElementById("testCasesContainer").innerHTML = "";
+            addTestCaseRow("", "", true);
+            document.getElementById("problemForm").style.display = "block";
+            document.getElementById("formError").style.display = "none";
+        }
+
+        function hideForm() {
+            document.getElementById("problemForm").style.display = "none";
+            editingId = null;
+        }
+
+        // Submit form
+        document.getElementById("createForm").addEventListener("submit", async (e) => {
+            e.preventDefault();
+            const errEl = document.getElementById("formError");
+            errEl.style.display = "none";
+
+            const testCases = [];
+            document.querySelectorAll(".test-case-row").forEach((row, i) => {
+                testCases.push({
+                    input_data: row.querySelector(".tc-input").value,
+                    expected_output: row.querySelector(".tc-output").value,
+                    is_sample: row.querySelector(".tc-sample").checked,
+                    order: i,
+                });
+            });
+
+            if (!testCases.length) {
+                errEl.textContent = "At least one test case is required";
+                errEl.style.display = "block";
+                return;
+            }
+
+            const body = {
+                title: document.getElementById("pTitle").value,
+                description_md: document.getElementById("pDescription").value,
+                difficulty: document.getElementById("pDifficulty").value,
+                constraints: document.getElementById("pConstraints").value || null,
+                image_url: document.getElementById("pImage").value || null,
+                tags: document.getElementById("pTags").value
+                    .split(",").map(t => t.trim()).filter(Boolean),
+                test_cases: testCases,
+            };
+
+            try {
+                const token = getAccessToken();
+                let url = `${API_BASE}/admin/problems`;
+                let method = "POST";
+
+                if (editingId) {
+                    url = `${API_BASE}/admin/problems/${editingId}`;
+                    method = "PUT";
+                    delete body.test_cases;
+                }
+
+                const res = await fetch(url, {
+                    method,
+                    headers: {
+                        "Content-Type": "application/json",
+                        "Authorization": `Bearer ${token}`,
+                    },
+                    body: JSON.stringify(body),
+                });
+
+                if (!res.ok) {
+                    const err = await res.json();
+                    errEl.textContent = err.detail || "Failed to save";
+                    errEl.style.display = "block";
+                    return;
+                }
+
+                hideForm();
+                loadAdminProblems();
+            } catch(err) {
+                errEl.textContent = "Network error";
+                errEl.style.display = "block";
+            }
+        });
+
+        async function loadAdminProblems() {
+            try {
+                const token = getAccessToken();
+                const res = await fetch(`${API_BASE}/admin/problems?page_size=100`, {
+                    headers: { "Authorization": `Bearer ${token}` },
+                });
+                if (!res.ok) {
+                    document.getElementById("adminProblemsBody").innerHTML =
+                        '<tr><td colspan="5" class="empty-row">Failed to load</td></tr>';
+                    return;
+                }
+                const data = await res.json();
+
+                if (!data.problems.length) {
+                    document.getElementById("adminProblemsBody").innerHTML =
+                        '<tr><td colspan="5" class="empty-row">No problems yet. Create one!</td></tr>';
+                    return;
+                }
+
+                document.getElementById("adminProblemsBody").innerHTML = data.problems.map(p => `
+                    <tr>
+                        <td><strong>${escapeHtml(p.title)}</strong></td>
+                        <td><span class="diff diff-${p.difficulty.toLowerCase()}">${p.difficulty}</span></td>
+                        <td>${p.tags.map(t => `<span class="tag-pill">${escapeHtml(t.name)}</span>`).join(" ")}</td>
+                        <td>${p.is_active ? "✅" : "❌"}</td>
+                        <td>
+                            <a class="view-link" onclick="editProblem('${p.id}')">Edit</a>
+                            <a class="view-link" href="/solve.html?slug=${p.slug}" target="_blank">View</a>
+                        </td>
+                    </tr>
+                `).join("");
+            } catch(e) {
+                document.getElementById("adminProblemsBody").innerHTML =
+                    '<tr><td colspan="5" class="empty-row">Error loading problems</td></tr>';
+            }
+        }
+
+        async function editProblem(id) {
+            try {
+                const token = getAccessToken();
+                const res = await fetch(`${API_BASE}/admin/problems/${id}`, {
+                    headers: { "Authorization": `Bearer ${token}` },
+                });
+                if (!res.ok) return;
+                const p = await res.json();
+
+                editingId = id;
+                document.getElementById("formTitle").textContent = "Edit Problem";
+                document.getElementById("pTitle").value = p.title;
+                document.getElementById("pDifficulty").value = p.difficulty;
+                document.getElementById("pTags").value = p.tags.map(t => t.name).join(", ");
+                document.getElementById("pDescription").value = p.description_md;
+                document.getElementById("pConstraints").value = p.constraints || "";
+                document.getElementById("pImage").value = p.image_url || "";
+
+                document.getElementById("testCasesContainer").innerHTML = "";
+                p.all_test_cases.forEach(tc => addTestCaseRow(tc.input_data, tc.expected_output, tc.is_sample));
+
+                document.getElementById("problemForm").style.display = "block";
+                document.getElementById("formError").style.display = "none";
+            } catch(e) {}
+        }
+
+        function escapeHtml(text) {
+            const div = document.createElement("div");
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        if (user && user.is_admin) loadAdminProblems();
+    </script>
+</body>
+</html>

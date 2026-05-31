@@ -1,10 +1,13 @@
 import uuid
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 from app.repositories.repositories import (
     SubmissionRepository,
     ExecutionResultRepository,
     LanguageRepository,
 )
+from app.models.models import TestCase, TestCaseResult
 from app.storage.s3 import S3Storage
 from app.queue.sqs import SQSQueue
 from app.cache.redis import RedisCache
@@ -15,6 +18,7 @@ from app.schemas.schemas import (
     SubmissionResponse,
     ExecutionResultResponse,
     ExecutionMessage,
+    TestCaseResultResponse,
 )
 from app.common.enums import SubmissionStatus
 from app.common.exceptions import SubmissionNotFoundError, UnsupportedLanguageError
@@ -77,6 +81,8 @@ class SubmissionService:
             source_code_size=len(request.source_code.encode("utf-8")),
             max_retries=settings.SQS_MAX_RETRIES,
             user_id=user_id,
+            problem_id=request.problem_id,
+            mode=request.mode.value,
         )
         # Override the auto-generated ID with our pre-generated one
         submission.id = submission_id
@@ -87,6 +93,8 @@ class SubmissionService:
             submission_id=str(submission.id),
             language=language_name,
             s3_source_key=s3_key,
+            problem_id=str(request.problem_id) if request.problem_id else None,
+            mode=request.mode.value,
             retry_count=0,
             max_retries=settings.SQS_MAX_RETRIES,
         )
@@ -112,6 +120,7 @@ class SubmissionService:
             id=submission.id,
             language=language_name,
             status=SubmissionStatus.QUEUED,
+            mode=request.mode.value,
             created_at=submission.created_at,
             updated_at=submission.updated_at,
         )
@@ -148,14 +157,42 @@ class SubmissionService:
 
         status = cached_status or submission.status
 
+        # Build test case results
+        tc_results = []
+        for tcr in submission.test_case_results:
+            # For run mode, include input_data; for submit mode, hide it
+            input_data = None
+            if submission.mode == "run":
+                # Fetch the test case to get input_data
+                tc = await self._session.get(TestCase, tcr.test_case_id)
+                input_data = tc.input_data if tc else None
+
+            tc_results.append(TestCaseResultResponse(
+                test_case_id=tcr.test_case_id,
+                passed=tcr.passed,
+                actual_output=tcr.actual_output,
+                expected_output=tcr.expected_output if submission.mode == "run" else ("" if tcr.passed else "Hidden"),
+                input_data=input_data,
+                execution_time_ms=tcr.execution_time_ms,
+                stderr=tcr.stderr,
+                order=tcr.order,
+            ))
+
+        total_tests = len(tc_results)
+        passed_tests = sum(1 for t in tc_results if t.passed)
+
         return SubmissionDetailResponse(
             id=submission.id,
             language=submission.language_name,
             status=SubmissionStatus(status),
+            mode=submission.mode,
             retry_count=submission.retry_count,
             created_at=submission.created_at,
             updated_at=submission.updated_at,
             execution_result=exec_result,
+            test_case_results=tc_results,
+            total_tests=total_tests,
+            passed_tests=passed_tests,
         )
 
     async def list_submissions(
